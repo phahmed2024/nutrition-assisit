@@ -1,0 +1,16 @@
+
+load("//anybuild/tools:laravel.bzl", "laravel_build", "laravel_config", "laravel_serve")
+
+config = laravel_config(
+    schema = 1,
+    php_framework = "laravel",
+    php_version = "8.3.29",
+    php_public_dir = "public",
+    composer_enable = True,
+    composer_build_script = "post-update-cmd",
+)
+
+build = laravel_build(config)
+
+laravel_serve(config, build, name = "nutrition_assist")
+

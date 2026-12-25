@@ -1,0 +1,731 @@
+@extends('layout.main')
+
+@section('content')
+    @php
+        $currentTotals = [
+            'calories' => 0,
+            'carb' => 0,
+            'protein' => 0,
+            'fat' => 0,
+            'fiber' => 0,
+        ];
+        $selectedDay = '';
+        
+        // For exchange lists, get serving counts from session
+        $servingCounts = session('serving_counts', []);
+    @endphp
+    
+    <div class="container mx-auto px-4 py-8">
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-3xl font-bold text-gray-800">Build Diet Plan - Step 2</h1>
+            <div class="flex space-x-3">
+                <a href="{{ route('dietPlans.index') }}"
+                    class="bg-gray-600 hover:bg-gray-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200">
+                    Back to List
+                </a>
+            </div>
+        </div>
+
+        @if (session('success'))
+            <div class="bg-green-100 border-l-4 border-green-500 text-green-700 p-4 mb-4 rounded" role="alert">
+                <p>{{ session('success') }}</p>
+            </div>
+        @endif
+
+        @if (session('error'))
+            <div class="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 mb-4 rounded" role="alert">
+                <p>{{ session('error') }}</p>
+            </div>
+        @endif
+
+        <!-- Summary -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h3 class="font-semibold mb-3">Selected Diet Plan Summary</h3>
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                @if($dietPlanType == 'macro_nutrients')
+                    <div>Total Calories: <strong>{{ number_format($total_cal, 0) }} kcal</strong></div>
+                    <div>Target Carb: <strong>{{ number_format($target_carb, 0) }} g</strong></div>
+                    <div>Target Protein: <strong>{{ number_format($target_protein, 0) }} g</strong></div>
+                    <div>Target Fat: <strong>{{ number_format($target_fat, 0) }} g</strong></div>
+                    <div>Target Fiber: <strong>{{ number_format($calc_fiber ?? 0, 0) }} g</strong></div>
+                @else
+                    <!-- Exchange Lists Summary -->
+                    <div>Total Servings: <strong>{{ array_sum($servingCounts) ?? 0 }}</strong></div>
+                    @foreach($foodCategories as $category)
+                        <div>{{ $category->name }}: 
+                            <strong>{{ $servingCounts[$category->id] ?? 0 }}</strong>
+                        </div>
+                    @endforeach
+                @endif
+            </div>
+        </div>
+
+        <!-- Current Progress -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h4 class="font-semibold mb-3">Current Day's Totals</h4>
+            
+            @if($dietPlanType == 'macro_nutrients')
+                <!-- Macro Nutrients Display -->
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                    <div>
+                        <span class="text-sm text-gray-500">Calories:</span>
+                        <strong class="text-blue-600" id="current-calories">{{ number_format($currentTotals['calories'], 0) }}</strong>
+                        <span class="text-sm text-gray-500">/ {{ number_format($total_cal, 0) }}</span>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
+                            <div class="bg-blue-600 rounded-full h-2 transition-all duration-500"
+                                style="width: {{ $total_cal > 0 ? min(100, ($currentTotals['calories'] / $total_cal) * 100) : 0 }}%">
+                            </div>
+                        </div>
+                        <span class="text-xs text-gray-500">Remaining: <span id="remaining-calories">{{ number_format($remainingTargets['calories'] ?? 0, 0) }}</span></span>
+                    </div>
+                    <div>
+                        <span class="text-sm text-gray-500">Carbs:</span>
+                        <strong class="text-green-600" id="current-carbs">{{ number_format($currentTotals['carb'], 0) }}</strong>
+                        <span class="text-sm text-gray-500">/ {{ number_format($target_carb, 0) }}</span>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
+                            <div class="bg-green-600 rounded-full h-2 transition-all duration-500"
+                                style="width: {{ $target_carb > 0 ? min(100, ($currentTotals['carb'] / $target_carb) * 100) : 0 }}%">
+                            </div>
+                        </div>
+                        <span class="text-xs text-gray-500">Remaining: <span id="remaining-carbs">{{ number_format($remainingTargets['carb'] ?? 0, 0) }}</span></span>
+                    </div>
+                    <div>
+                        <span class="text-sm text-gray-500">Protein:</span>
+                        <strong class="text-purple-600" id="current-protein">{{ number_format($currentTotals['protein'], 0) }}</strong>
+                        <span class="text-sm text-gray-500">/ {{ number_format($target_protein, 0) }}</span>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
+                            <div class="bg-purple-600 rounded-full h-2 transition-all duration-500"
+                                style="width: {{ $target_protein > 0 ? min(100, ($currentTotals['protein'] / $target_protein) * 100) : 0 }}%">
+                            </div>
+                        </div>
+                        <span class="text-xs text-gray-500">Remaining: <span id="remaining-protein">{{ number_format($remainingTargets['protein'] ?? 0, 0) }}</span></span>
+                    </div>
+                    <div>
+                        <span class="text-sm text-gray-500">Fat:</span>
+                        <strong class="text-yellow-600" id="current-fat">{{ number_format($currentTotals['fat'], 0) }}</strong>
+                        <span class="text-sm text-gray-500">/ {{ number_format($target_fat, 0) }}</span>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
+                            <div class="bg-yellow-600 rounded-full h-2 transition-all duration-500"
+                                style="width: {{ $target_fat > 0 ? min(100, ($currentTotals['fat'] / $target_fat) * 100) : 0 }}%">
+                            </div>
+                        </div>
+                        <span class="text-xs text-gray-500">Remaining: <span id="remaining-fat">{{ number_format($remainingTargets['fat'] ?? 0, 0) }}</span></span>
+                    </div>
+                    <div>
+                        <span class="text-sm text-gray-500">Fiber:</span>
+                        <strong class="text-indigo-600" id="current-fiber">{{ number_format($currentTotals['fiber'] ?? 0, 0) }}</strong>
+                        <span class="text-sm text-gray-500">/ {{ number_format($calc_fiber ?? 0, 0) }}</span>
+                        <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
+                            <div class="bg-indigo-600 rounded-full h-2 transition-all duration-500"
+                                style="width: {{ ($calc_fiber ?? 0) > 0 ? min(100, (($currentTotals['fiber'] ?? 0) / ($calc_fiber ?? 1)) * 100) : 0 }}%">
+                            </div>
+                        </div>
+                        <span class="text-xs text-gray-500">Remaining: <span id="remaining-fiber">{{ number_format($remainingTargets['fiber'] ?? 0, 0) }}</span></span>
+                    </div>
+                </div>
+            @else
+                <!-- Exchange Lists Display -->
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                    @foreach($foodCategories as $category)
+                        <div>
+                            <span class="text-sm text-gray-500">{{ $category->name }}:</span>
+                            <strong class="text-blue-600" id="current-servings-{{ $category->id }}">
+                                {{ number_format($servingCounts[$category->id] ?? 0, 1) }}
+                            </strong>
+                            <span class="text-sm text-gray-500">servings</span>
+                            <div class="w-full bg-gray-200 rounded-full h-2 mt-1">
+                                <div class="bg-blue-600 rounded-full h-2 transition-all duration-500"
+                                    style="width: {{ ($servingCounts[$category->id] ?? 0) > 0 ? min(100, (($servingCounts[$category->id] ?? 0) / ($category->serving_units ?? 1)) * 100) : 0 }}%">
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+
+            @if (
+                ($dietPlanType == 'macro_nutrients' && (
+                    $currentTotals['calories'] > $total_cal ||
+                    $currentTotals['carb'] > $target_carb ||
+                    $currentTotals['protein'] > $target_protein ||
+                    $currentTotals['fat'] > $target_fat
+                ))
+            )
+                <div class="mt-3 text-red-600 font-bold">
+                    ⚠️ Warning: Some targets have been exceeded!
+                </div>
+            @endif
+        </div>
+
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <div class="flex items-center justify-between">
+                <button onclick="updateView()"
+                    class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200">
+                    Update View
+                </button>
+                <button onclick="clearAllFoods()"
+                    class="bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition duration-200">
+                    Clear All
+                </button>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Middle Column: Add Food Form -->
+            <div class="lg:col-span-1">
+                <div class="bg-white rounded-lg shadow-lg p-4 sticky top-4">
+                    <h4 class="text-lg font-semibold text-gray-800 mb-4 border-b pb-2">Add Food to Meal</h4>
+
+                    @if ($entryType == 'all_days')
+                        <div class="mb-4 p-3 bg-green-50 rounded border border-green-200">
+                            <p class="text-sm text-green-700">
+                                <span class="font-semibold">All Days Mode:</span>
+                                Foods added here will be applied to every day of the week.
+                            </p>
+                            <input type="hidden" name="day_type" value="all">
+                            <input type="hidden" name="day_no" value="0">
+                        </div>
+                    @else
+                        <div class="mb-4 p-3 bg-gray-50 rounded">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Select Week Day</label>
+                            <select id="day_no" name="day_no"
+                                class="w-full border-gray-300 rounded-md shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                @foreach ($dayNames as $dayId => $dayName)
+                                    <option value="{{ $dayId }}" {{ $selectedDay == $dayId ? 'selected' : '' }}>
+                                        {{ $dayName }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            <p class="text-xs text-gray-500 mt-1">Foods added will be specific to the selected day</p>
+                        </div>
+                    @endif
+
+                    <!-- Add Food Form - Stores in Session -->
+                    <form id="addFoodForm" onsubmit="addFoodToSession(event)">
+                        @csrf
+                        <input type="hidden" id="entry_type" value="{{ $entryType }}">
+                        <input type="hidden" id="selected_day_value" value="{{ $selectedDay }}">
+                        <input type="hidden" id="diet_plan_type" value="{{ $dietPlanType }}">
+
+                        @if($dietPlanType == 'exchange_lists')
+                            <div class="mb-3">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Food Category</label>
+                                <select id="food_category_id" name="food_category_id"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200"
+                                    required>
+                                    <option value="">-- Select Category --</option>
+                                    @foreach ($foodCategories as $category)
+                                        <option value="{{ $category->id }}">
+                                            {{ $category->name }} - {{ $category->ar_name }}
+                                            (Target: {{ $servingCounts[$category->id] ?? 0 }} servings)
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Exchange List Item</label>
+                                <select id="exchange_list_item_id" name="exchange_list_item_id"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200"
+                                    required>
+                                    <option value="">-- Select Exchange List Item --</option>
+                                    @foreach ($exchangeListItems as $item)
+                                        <option value="{{ $item->id }}">
+                                            {{ $item->name }} - {{ $item->ar_name }}
+                                            ({{ $item->exchangeListItemDoses->where('food_category_id', $foodCategory->id)->first()->serving_size ?? 'N/A' }})
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Quantity (Servings)</label>
+                                <input type="number" id="quant" name="quant" step="0.5" min="0.5" value="1"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200"
+                                    required>
+                            </div>
+                        @else
+                            <!-- Macro Nutrients Form -->
+                            <div class="mb-3">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Food Category</label>
+                                <select id="food_category_id" name="food_category_id"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200"
+                                    required>
+                                    <option value="">-- Select Category --</option>
+                                    @foreach ($foodCategories as $category)
+                                        <option value="{{ $category->id }}">{{ $category->name }} - {{ $category->ar_name }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Exchange List Item</label>
+                                <input type="text" id="exchange_list_search" name="exchange_list_search"
+                                    list="exchange_list_options"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200"
+                                    placeholder="Type to search exchange list..." autocomplete="off" disabled>
+                                <select id="exchange_list_item_id" name="exchange_list_item_id" class="hidden" required>
+                                    <option value="">-- Select Exchange List Item --</option>
+                                </select>
+                                <datalist id="exchange_list_options"></datalist>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Quantity (Servings)</label>
+                                <input type="number" id="quant" name="quant" step="0.5" min="0.5" value="1"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200"
+                                    required>
+                            </div>
+                        @endif
+
+                        <div class="mb-3">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Meal Type</label>
+                            <select id="meal_id" name="meal_id"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200"
+                                required>
+                                <option value="">-- Select Meal --</option>
+                                <option value="1">Breakfast</option>
+                                <option value="2">Snack 1</option>
+                                <option value="3">Lunch</option>
+                                <option value="4">Snack 2</option>
+                                <option value="5">Dinner</option>
+                            </select>
+                        </div>
+
+                        <button type="submit"
+                            class="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg shadow-md transition duration-200">
+                            Add to Meal
+                        </button>
+                    </form>
+
+                    <!-- View All Days Button -->
+                    <button type="button" onclick="showAllDaysModal()"
+                        class="w-full mt-3 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-md transition duration-200">
+                        📋 View All Days Summary
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right Column: Meal Tables -->
+            <div class="lg:col-span-1">
+                <div class="bg-white rounded-lg shadow-lg p-4">
+                    <h4 class="text-lg font-semibold text-gray-800 mb-4 border-b pb-2">Added Foods by Meal</h4>
+
+                    <!-- Day Indicator -->
+                    <div id="dayIndicator" class="mb-3 p-2 bg-blue-100 rounded text-center">
+                        @if ($entryType == 'all_days')
+                            <span class="text-green-800 font-semibold">Showing foods for: All Week Days</span>
+                        @else
+                            <span class="text-blue-800 font-semibold">
+                                Showing foods for: {{ $dayNames[(int) $selectedDay] ?? 'Day ' . (int) $selectedDay }}
+                            </span>
+                            <button type="button" onclick="showAllDaysModal()"
+                                class="ml-2 text-sm text-blue-600 hover:text-blue-800 underline">
+                                View All Days
+                            </button>
+                        @endif
+                    </div>
+
+                    <!-- Meal Tabs -->
+                    <div class="mb-3 border-b flex flex-wrap justify-between items-center">
+                        <div class="flex flex-wrap">
+                            <button type="button"
+                                class="meal-tab px-3 py-1 mr-2 text-blue-600 border-b-2 border-blue-600"
+                                data-meal="1">Breakfast</button>
+                            <button type="button" class="meal-tab px-3 py-1 mr-2" data-meal="2">Snack 1</button>
+                            <button type="button" class="meal-tab px-3 py-1 mr-2" data-meal="3">Lunch</button>
+                            <button type="button" class="meal-tab px-3 py-1 mr-2" data-meal="4">Snack 2</button>
+                            <button type="button" class="meal-tab px-3 py-1 mr-2" data-meal="5">Dinner</button>
+                        </div>
+                        <div>
+                            <button type="button" onclick="clearAllFoods()" id="clearAllButton"
+                                class="px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 text-sm">
+                                🗑️ Clear All
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Meal Tables Container -->
+                    <div id="meals-container" class="max-h-96 overflow-y-auto">
+                        @foreach ([1 => 'Breakfast', 2 => 'Snack 1', 3 => 'Lunch', 4 => 'Snack 2', 5 => 'Dinner'] as $mealId => $mealName)
+                            <div id="meal-{{ $mealId }}" class="meal-table {{ $mealId == 1 ? '' : 'hidden' }}">
+                                <table class="w-full border-collapse border border-gray-300 text-sm">
+                                    <thead class="bg-gray-100 sticky top-0">
+                                        <tr>
+                                            <th class="border px-2 py-1">Food</th>
+                                            <th class="border px-2 py-1">Quant</th>
+                                            @if($dietPlanType == 'macro_nutrients')
+                                                <th class="border px-2 py-1">Cal</th>
+                                                <th class="border px-2 py-1">Carb</th>
+                                                <th class="border px-2 py-1">Protein</th>
+                                                <th class="border px-2 py-1">Fat</th>
+                                            @else
+                                                <th class="border px-2 py-1">Servings</th>
+                                            @endif
+                                            <th class="border px-2 py-1">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="meal-body-{{ $mealId }}">
+                                        <!-- Dynamically populated from session -->
+                                    </tbody>
+                                    <tfoot class="bg-gray-50 font-bold">
+                                        <tr>
+                                            <td class="border px-2 py-1">Total</td>
+                                            <td class="border px-2 py-1"></td>
+                                            @if($dietPlanType == 'macro_nutrients')
+                                                <td class="border px-2 py-1" id="meal-total-cal-{{ $mealId }}">0</td>
+                                                <td class="border px-2 py-1" id="meal-total-carb-{{ $mealId }}">0</td>
+                                                <td class="border px-2 py-1" id="meal-total-protein-{{ $mealId }}">0</td>
+                                                <td class="border px-2 py-1" id="meal-total-fat-{{ $mealId }}">0</td>
+                                            @else
+                                                <td class="border px-2 py-1" id="meal-total-servings-{{ $mealId }}">0</td>
+                                            @endif
+                                            <td class="border px-2 py-1"></td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Navigation Buttons -->
+        <div class="mt-6 flex justify-between">
+            <form method="POST" action="{{ route('dietPlans.complete', $visitId) }}">
+                @csrf
+                <input type="hidden" name="visit_id" value="{{ $visitId }}">
+                <button type="submit"
+                    class="px-6 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg shadow-md transition duration-200"
+                    onclick="return confirm('Complete this diet plan?')">
+                    Complete Diet Plan
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- View All Days Modal -->
+    <div id="allDaysModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full hidden z-50">
+        <div class="relative top-10 mx-auto p-5 border w-full max-w-6xl shadow-lg rounded-md bg-white">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-semibold">All Foods by Day and Meal</h3>
+                <button onclick="closeAllDaysModal()" class="text-gray-400 hover:text-gray-600">&times;</button>
+            </div>
+
+            <div class="overflow-x-auto max-h-96 overflow-y-auto">
+                <table class="w-full border-collapse border border-gray-300 text-sm">
+                    <thead class="bg-gray-100 sticky top-0">
+                        <tr>
+                            <th class="border px-2 py-1">Day</th>
+                            <th class="border px-2 py-1">Meal</th>
+                            <th class="border px-2 py-1">Food</th>
+                            <th class="border px-2 py-1">Quant</th>
+                            @if($dietPlanType == 'macro_nutrients')
+                                <th class="border px-2 py-1">Cal</th>
+                                <th class="border px-2 py-1">Carb</th>
+                                <th class="border px-2 py-1">Protein</th>
+                                <th class="border px-2 py-1">Fat</th>
+                            @else
+                                <th class="border px-2 py-1">Servings</th>
+                            @endif
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Populated by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="flex justify-end mt-4">
+                <button onclick="closeAllDaysModal()"
+                    class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize food data from session using visit_id
+        var visitId = {{ $visitId ?? 0 }};
+        var sessionFoods = [];
+        var currentFoodsList = [];
+        var entryType = '{{ $entryType ?? 'all_days' }}';
+        var selectedDay = {{ $selectedDay ?? 1 }};
+        var dayNames = @json($dayNames ?? []);
+        var foodsByCategory = @json($exchangeListItemsByMainCategory ?? []);
+        var dietPlanType = '{{ $dietPlanType ?? 'macro_nutrients' }}';
+        var servingCounts = @json($servingCounts ?? []);
+
+        // Load foods from session on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            loadFoodsFromSession();
+            renderMeals();
+            
+            // Initialize - expand first main category and food category
+            var firstMain = document.querySelector('[id^="main-"]');
+            if (firstMain) firstMain.classList.remove('hidden');
+
+            var firstFood = document.querySelector('[id^="food-"]');
+            if (firstFood) firstFood.classList.remove('hidden');
+            
+            // Setup meal tab switching
+            setupMealTabs();
+            
+            // Update day indicator on load
+            updateDayIndicator(selectedDay);
+            updateClearButtonText();
+        });
+
+        // Setup meal tab switching
+        function setupMealTabs() {
+            var mealTabs = document.querySelectorAll('.meal-tab');
+            mealTabs.forEach(function(tab) {
+                tab.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    var mealId = this.getAttribute('data-meal');
+                    
+                    // Remove active class from all tabs
+                    mealTabs.forEach(function(t) {
+                        t.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+                    });
+                    
+                    // Add active class to clicked tab
+                    this.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+                    
+                    // Hide all meal tables
+                    document.querySelectorAll('.meal-table').forEach(function(table) {
+                        table.classList.add('hidden');
+                    });
+                    
+                    // Show selected meal table
+                    var mealTable = document.getElementById('meal-' + mealId);
+                    if (mealTable) {
+                        mealTable.classList.remove('hidden');
+                    }
+                });
+            });
+        }
+
+        // Load foods from session storage using visit_id
+        function loadFoodsFromSession() {
+            var stored = sessionStorage.getItem('dietPlan_' + visitId + '.foods');
+            if (stored) {
+                try {
+                    sessionFoods = JSON.parse(stored);
+                } catch (e) {
+                    sessionFoods = [];
+                }
+            } else {
+                sessionFoods = [];
+            }
+        }
+
+        // Save foods to session storage using visit_id
+        function saveFoodsToSession() {
+            sessionStorage.setItem('dietPlan_' + visitId + '.foods', JSON.stringify(sessionFoods));
+            
+            // If exchange lists, update serving counts
+            if (dietPlanType === 'exchange_lists') {
+                updateServingCounts();
+            }
+        }
+
+        // Update serving counts for exchange lists
+        function updateServingCounts() {
+            var counts = {};
+            sessionFoods.forEach(function(food) {
+                var key = food.food_category_id;
+                if (!counts[key]) counts[key] = 0;
+                counts[key] += food.quant || 0;
+            });
+            
+            // Update UI
+            for (var categoryId in counts) {
+                var el = document.getElementById('current-servings-' + categoryId);
+                if (el) {
+                    el.textContent = counts[categoryId].toFixed(1);
+                }
+            }
+        }
+
+        // Get foods for current day
+        function getFoodsForCurrentDay() {
+            if (entryType == 'all_days') {
+                return sessionFoods.filter(function(f) { return f.day_no == 0; });
+            } else {
+                return sessionFoods.filter(function(f) { 
+                    return f.day_no == selectedDay || f.day_no == 0; 
+                });
+            }
+        }
+
+        // Add food to session
+        function addFoodToSession(event) {
+            event.preventDefault();
+
+            var foodCategoryId = document.getElementById('food_category_id').value;
+            var exchangeListItemId = document.getElementById('exchange_list_item_id').value;
+            var quant = parseFloat(document.getElementById('quant').value);
+            var mealId = parseInt(document.getElementById('meal_id').value);
+            
+            // Determine which day to add to
+            var dayNo;
+            if (entryType == 'all_days') {
+                dayNo = 0;
+            } else {
+                var daySelect = document.getElementById('day_no');
+                dayNo = parseInt(daySelect ? daySelect.value : selectedDay);
+            }
+
+            if (!foodCategoryId || !exchangeListItemId || !quant || !mealId) {
+                alert('Please fill in all fields');
+                return;
+            }
+
+            // Find the selected food item
+            var selectedFood = null;
+            for (var mainKey in foodsByCategory) {
+                var mainData = foodsByCategory[mainKey];
+                if (mainData.food_categories && mainData.food_categories[foodCategoryId]) {
+                    selectedFood = mainData.food_categories[foodCategoryId].items.find(function(item) {
+                        return item.id == exchangeListItemId;
+                    });
+                    break;
+                }
+            }
+
+            if (!selectedFood) {
+                alert('Food not found');
+                return;
+            }
+
+            // Create food entry
+            var foodEntry = {
+                id: Date.now(),
+                exchange_list_item_id: selectedFood.id,
+                name: selectedFood.name || '',
+                ar_name: selectedFood.ar_name || '',
+                food_category_id: foodCategoryId,
+                meal_id: mealId,
+                quant: quant,
+                day_no: dayNo,
+                // For macro nutrients
+                calories_per_unit: selectedFood.energy_kcal || 0,
+                carb_per_unit: selectedFood.carb_factor || 0,
+                protein_per_unit: selectedFood.protien_factor || 0,
+                fat_per_unit: selectedFood.fat_factor || 0,
+                exchangeListItemDoses: selectedFood.exchangeListItemDoses || []
+            };
+
+            // Add to session
+            sessionFoods.push(foodEntry);
+            saveFoodsToSession();
+
+            // Clear form
+            document.getElementById('exchange_list_search').value = '';
+            document.getElementById('exchange_list_item_id').value = '';
+            document.getElementById('quant').value = 1;
+
+            // Re-render meals
+            renderMeals();
+
+            // Show success message
+            var dayName = dayNo == 0 ? 'All Days' : (dayNames[dayNo] || 'Day ' + dayNo);
+            showNotification('Food added to ' + dayName + ' successfully!', 'success');
+        }
+
+        // Remove food from session
+        function removeFoodFromSession(foodId) {
+            if (confirm('Are you sure you want to remove this food?')) {
+                sessionFoods = sessionFoods.filter(function(f) { return f.id !== foodId; });
+                saveFoodsToSession();
+                renderMeals();
+                showNotification('Food removed successfully!', 'success');
+            }
+        }
+
+        // Clear all foods
+        function clearAllFoods() {
+            if (entryType == 'all_days') {
+                if (confirm('⚠️ Are you sure you want to clear ALL foods from ALL days? This action cannot be undone!')) {
+                    sessionFoods = [];
+                    saveFoodsToSession();
+                    renderMeals();
+                    updateClearButtonText();
+                    showNotification('All foods from all days have been cleared!', 'warning');
+                }
+            } else {
+                var dayName = dayNames[selectedDay] || 'Day ' + selectedDay;
+                var foodCount = sessionFoods.filter(function(f) { 
+                    return f.day_no == selectedDay; 
+                }).length;
+                
+                if (foodCount === 0) {
+                    showNotification('No foods to clear for ' + dayName, 'info');
+                    return;
+                }
+                
+                if (confirm('⚠️ Are you sure you want to clear ALL foods for ' + dayName + '? (' + foodCount + ' items will be removed)')) {
+                    sessionFoods = sessionFoods.filter(function(f) { 
+                        return f.day_no != selectedDay; 
+                    });
+                    saveFoodsToSession();
+                    renderMeals();
+                    updateClearButtonText();
+                    showNotification('All foods for ' + dayName + ' have been cleared!', 'warning');
+                }
+            }
+        }
+
+        // Render all meals
+        function renderMeals() {
+            var foods = getFoodsForCurrentDay();
+
+            // Group by meal
+            var meals = {1: [], 2: [], 3: [], 4: [], 5: []};
+            foods.forEach(function(food) {
+                if (meals[food.meal_id]) {
+                    meals[food.meal_id].push(food);
+                }
+            });
+
+            // Render each meal
+            for (var mealId = 1; mealId <= 5; mealId++) {
+                renderMealTable(mealId, meals[mealId]);
+            }
+
+            // Update totals
+            updateTotals();
+            updateClearButtonText();
+        }
+
+        // Render single meal table
+        function renderMealTable(mealId, foods) {
+            var tbody = document.getElementById('meal-body-' + mealId);
+            if (!tbody) return;
+
+            if (foods.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="' + (dietPlanType == 'macro_nutrients' ? '7' : '5') + '" class="text-center text-gray-500 py-4">No foods added yet</td></tr>';
+                return;
+            }
+
+            var html = '';
+            var totalCal = 0;
+            var totalCarb = 0;
+            var totalProtein = 0;
+            var totalFat = 0;
+            var totalServings = 0;
+
+            foods.forEach(function(food) {
+                var factor = food.quant || 1;
+                
+                if (dietPlanType == 'macro_nutrients') {
+                    var cal = (food.calories_per_unit || 0) * factor;
+                    var carb = (food.carb_per_unit || 0) * factor;
+                    var protein = (food.protein_per_unit || 0) * factor;
+                    var fat = (food.fat_per_unit || 0) * factor;
+
+                    totalCal += cal;
+                    totalCarb += carb;
+                    total

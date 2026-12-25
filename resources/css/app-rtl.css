@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.form-group{
+    font-family: 'Cairo', sans-serif;
+    display: flex;
+    font-size: large;
+    color: rgb(1, 1, 29);
+
+}
+html, body {
+  margin: 0;
+  padding: 0;
+}
+
