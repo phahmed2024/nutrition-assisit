@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Visit;
 use App\Models\DietPlan;
+use App\Ai\Agents\DietPlanAgent;
+use App\Services\DietPlan\SaveGeneratedDietPlanService;
 use App\Models\DietPlanDetail;
 use App\Models\DietPlanTemplate;
 use App\Models\ExchangeListItem;
@@ -400,8 +402,8 @@ class DietPlanController extends Controller
         $dietPlanDetails = DietPlanDetail::where('diet_plan_id', $dietPlan->id)->get();
 
         $mealNotes = $dietPlan->mealNotes()
-    ->pluck('note', 'meal_id')
-    ->toArray();
+            ->pluck('note', 'meal_id')
+            ->toArray();
 
         // Group details by day
         $groupedDetails = $dietPlanDetails->groupBy('day_no');
@@ -1392,7 +1394,7 @@ class DietPlanController extends Controller
                 'details.exchangeListItem.exchangeListItemDoses.doseForm',
                 'details.food.foodDoses.doseForm',
                 'theraputicDiet',
-                  'mealNotes'
+                'mealNotes'
             ])->findOrFail($dietPlanId);
 
             $groupedData = $this->groupDietPlanData($dietPlan);
@@ -1497,143 +1499,207 @@ class DietPlanController extends Controller
             ->with('success', 'Diet plan deleted successfully!');
     }
     public function saveAsTemplate(Request $request, DietPlan $dietPlan)
-{
-    $request->validate([
-        'title' => 'required|string|max:255',
-    ]);
-
-    $dietPlan->load([
-        'details',
-        'mealNotes',
-        'visit.patient',
-    ]);
-
-    // Ensure the source plan belongs to the logged-in user.
-    abort_unless(
-        $dietPlan->visit?->patient?->user_id == auth()->id(),
-        403
-    );
-
-    DB::transaction(function () use ($request, $dietPlan) {
-
-        $template = DietPlanTemplate::create([
-            'user_id' => auth()->id(),
-            'title' => $request->title,
-            'type' => $dietPlan->type,
-            'entry_type' => $dietPlan->entry_type,
-            'theraputic_diet_id' => $dietPlan->theraputic_diet_id,
-            'target_cal' => $dietPlan->target_cal,
-            'total_cal' => $dietPlan->total_cal,
-            'serving_counts' => $dietPlan->serving_counts,
+    {
+        $request->validate([
+            'title' => 'required|string|max:255',
         ]);
 
-        foreach ($dietPlan->details as $detail) {
-            $template->details()->create([
-                'item_id' => $detail->item_id,
-                'dose_form_id' => $detail->dose_form_id,
-                'quant' => $detail->quant,
-                'meal_id' => $detail->meal_id,
-                'day_no' => $detail->day_no,
-            ]);
-        }
-
-        foreach ($dietPlan->mealNotes as $note) {
-            $template->mealNotes()->create([
-                'meal_id' => $note->meal_id,
-                'note' => $note->note,
-            ]);
-        }
-    });
-
-    return back()->with('success', 'Diet plan saved as a template successfully.');
-}
-public function templates(Visit $visit)
-{
-    // Verify that this visit belongs to the logged-in user.
-    abort_unless(
-        $visit->patient?->user_id == auth()->id(),
-        403
-    );
-
-    $templates = DietPlanTemplate::where('user_id', auth()->id())
-        ->with('theraputicDiet')
-        ->latest()
-        ->paginate(15);
-
-    return view('dietPlans.templates', compact('templates', 'visit'));
-}
-public function templatePreview(Visit $visit, DietPlanTemplate $template)
-{
-    abort_unless(
-        $visit->patient?->user_id == auth()->id(),
-        403
-    );
-
-    abort_unless($template->user_id == auth()->id(), 403);
-
-    $template->load([
-        'details.exchangeListItem.exchangeListItemDoses.doseForm',
-        'details.food.foodDoses.doseForm',
-        'theraputicDiet',
-        'mealNotes',
-    ]);
-
-    $groupedData = $this->groupDietPlanData($template);
-
-    return view('dietPlans.template-preview', compact(
-        'template',
-        'visit',
-        'groupedData'
-    ));
-}
-public function applyTemplate(Visit $visit, DietPlanTemplate $template)
-{
-    // Verify visit ownership.
-    abort_unless(
-        $visit->patient?->user_id == auth()->id(),
-        403
-    );
-
-    // Verify template ownership.
-    abort_unless($template->user_id == auth()->id(), 403);
-
-    $template->load(['details', 'mealNotes']);
-
-    DB::transaction(function () use ($visit, $template) {
-
-        // Create a new diet plan for this visit.
-        $dietPlan = DietPlan::create([
-            'visit_id' => $visit->id,
-            'type' => $template->type,
-            'entry_type' => $template->entry_type,
-            'theraputic_diet_id' => $template->theraputic_diet_id,
-            'target_cal' => $template->target_cal,
-            'total_cal' => $template->total_cal,
-            'serving_counts' => $template->serving_counts,
+        $dietPlan->load([
+            'details',
+            'mealNotes',
+            'visit.patient',
         ]);
 
-        // Copy all diet plan details.
-        foreach ($template->details as $detail) {
-            $dietPlan->details()->create([
-                'item_id' => $detail->item_id,
-                'dose_form_id' => $detail->dose_form_id,
-                'quant' => $detail->quant,
-                'meal_id' => $detail->meal_id,
-                'day_no' => $detail->day_no,
-            ]);
-        }
+        // Ensure the source plan belongs to the logged-in user.
+        abort_unless(
+            $dietPlan->visit?->patient?->user_id == auth()->id(),
+            403
+        );
 
-        // Copy meal notes.
-        foreach ($template->mealNotes as $note) {
-            $dietPlan->mealNotes()->create([
-                'meal_id' => $note->meal_id,
-                'note' => $note->note,
-            ]);
-        }
-    });
+        DB::transaction(function () use ($request, $dietPlan) {
 
-    return redirect()
-        ->route('visits.show', $visit->id)
-        ->with('success', 'Diet plan template applied successfully.');
-}
+            $template = DietPlanTemplate::create([
+                'user_id' => auth()->id(),
+                'title' => $request->title,
+                'type' => $dietPlan->type,
+                'entry_type' => $dietPlan->entry_type,
+                'theraputic_diet_id' => $dietPlan->theraputic_diet_id,
+                'target_cal' => $dietPlan->target_cal,
+                'total_cal' => $dietPlan->total_cal,
+                'serving_counts' => $dietPlan->serving_counts,
+            ]);
+
+            foreach ($dietPlan->details as $detail) {
+                $template->details()->create([
+                    'item_id' => $detail->item_id,
+                    'dose_form_id' => $detail->dose_form_id,
+                    'quant' => $detail->quant,
+                    'meal_id' => $detail->meal_id,
+                    'day_no' => $detail->day_no,
+                ]);
+            }
+
+            foreach ($dietPlan->mealNotes as $note) {
+                $template->mealNotes()->create([
+                    'meal_id' => $note->meal_id,
+                    'note' => $note->note,
+                ]);
+            }
+        });
+
+        return back()->with('success', 'Diet plan saved as a template successfully.');
+    }
+    public function templates(Visit $visit)
+    {
+        // Verify that this visit belongs to the logged-in user.
+        abort_unless(
+            $visit->patient?->user_id == auth()->id(),
+            403
+        );
+
+        $templates = DietPlanTemplate::where('user_id', auth()->id())
+            ->with('theraputicDiet')
+            ->latest()
+            ->paginate(15);
+
+        return view('dietPlans.templates', compact('templates', 'visit'));
+    }
+    public function templatePreview(Visit $visit, DietPlanTemplate $template)
+    {
+        abort_unless(
+            $visit->patient?->user_id == auth()->id(),
+            403
+        );
+
+        abort_unless($template->user_id == auth()->id(), 403);
+
+        $template->load([
+            'details.exchangeListItem.exchangeListItemDoses.doseForm',
+            'details.food.foodDoses.doseForm',
+            'theraputicDiet',
+            'mealNotes',
+        ]);
+
+        $groupedData = $this->groupDietPlanData($template);
+
+        return view('dietPlans.template-preview', compact(
+            'template',
+            'visit',
+            'groupedData'
+        ));
+    }
+    public function applyTemplate(Visit $visit, DietPlanTemplate $template)
+    {
+        // Verify visit ownership.
+        abort_unless(
+            $visit->patient?->user_id == auth()->id(),
+            403
+        );
+
+        // Verify template ownership.
+        abort_unless($template->user_id == auth()->id(), 403);
+
+        $template->load(['details', 'mealNotes']);
+
+        DB::transaction(function () use ($visit, $template) {
+
+            // Create a new diet plan for this visit.
+            $dietPlan = DietPlan::create([
+                'visit_id' => $visit->id,
+                'type' => $template->type,
+                'entry_type' => $template->entry_type,
+                'theraputic_diet_id' => $template->theraputic_diet_id,
+                'target_cal' => $template->target_cal,
+                'total_cal' => $template->total_cal,
+                'serving_counts' => $template->serving_counts,
+            ]);
+
+            // Copy all diet plan details.
+            foreach ($template->details as $detail) {
+                $dietPlan->details()->create([
+                    'item_id' => $detail->item_id,
+                    'dose_form_id' => $detail->dose_form_id,
+                    'quant' => $detail->quant,
+                    'meal_id' => $detail->meal_id,
+                    'day_no' => $detail->day_no,
+                ]);
+            }
+
+            // Copy meal notes.
+            foreach ($template->mealNotes as $note) {
+                $dietPlan->mealNotes()->create([
+                    'meal_id' => $note->meal_id,
+                    'note' => $note->note,
+                ]);
+            }
+        });
+
+        return redirect()
+            ->route('visits.show', $visit->id)
+            ->with('success', 'Diet plan template applied successfully.');
+    }
+
+
+
+    public function generateWithAi(Request $request, int $visitId,   SaveGeneratedDietPlanService $saveService)
+    {
+        $validated = $request->validate([
+            'type' => 'required|string|in:exchange_lists,macro_nutrients',
+            'entry_type' => 'required|string|in:all_days,specific_days',
+            'theraputic_diet_id' => 'nullable|integer|exists:theraputic_diets,id',
+            'instructions' => 'nullable|string|max:2000',
+            'replace_existing' => 'sometimes|boolean',
+        ]);
+
+        $visit = Visit::with('patient')->findOrFail($visitId);
+
+        $sessionData = Session::get("dietPlan_{$visitId}", []);
+        $servingCounts = $validated['type'] === 'exchange_lists'
+            ? ($sessionData['serving_counts'] ?? null)
+            : null;
+
+        try {
+            $agent = new DietPlanAgent(
+                planType: $validated['type'],
+                entryType: $validated['entry_type'],
+                theraputicDietId: $validated['theraputic_diet_id'] ?? null,
+                targetCal: (float) ($visit->target_calories ?? 1800),
+                servingCounts: $servingCounts,
+            );
+
+            $response = $agent->prompt(
+                "Build a {$validated['type']} diet plan ({$validated['entry_type']}) for visit #{$visit->id} targeting {$visit->target_calories} kcal."
+                    . (!empty($validated['instructions']) ? " Specialist notes: {$validated['instructions']}" : '')
+            );
+
+            $payload = $response->toArray();
+            $payload['type'] = $validated['type'];
+            $payload['entry_type'] = $validated['entry_type'];
+            $payload['theraputic_diet_id'] = $validated['theraputic_diet_id'] ?? null;
+            $payload['target_cal'] = $visit->target_calories;
+            if ($servingCounts !== null) {
+                $payload['serving_counts'] = $servingCounts;
+            }
+
+            $dietPlan = $saveService->saveForVisit(
+                visit: $visit,
+                payload: $payload,
+                replaceExisting: (bool) ($validated['replace_existing'] ?? false),
+            );
+
+            return redirect()
+                ->route('dietPlans.edit', $dietPlan->id)
+                ->with('success', 'AI diet plan generated. Please review and adjust before saving.');
+        } catch (\Throwable $e) {
+            Log::error('AI diet plan generation failed', [
+                'visit_id' => $visitId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()
+                ->back()
+                ->withInput()
+                ->with('error', 'Could not generate AI diet plan: ' . $e->getMessage());
+        }
+    }
 }

@@ -25,6 +25,7 @@ use App\Services\WhoGrowthReferenceService;
 use App\Services\WhoGrowthCalculationService;
 use App\Services\WhoGrowthAssessmentService;
 use Carbon\CarbonImmutable;
+
 Route::get('/', function () {
     if (Auth::check()) {
         return redirect()->route('dashboard.index');
@@ -173,7 +174,7 @@ Route::get('/test-who-age-boundaries', function () {
 
         while (
             $dob->addMonthsNoOverflow($months + 1)
-                ->lte($measurementDate)
+            ->lte($measurementDate)
         ) {
             $months++;
         }
@@ -280,19 +281,35 @@ Route::get('/test-who-wfa', function (
 Route::get('/test-who-bfa', function (WhoGrowthAssessmentService $whoAssessment) {
     return response()->json([
         'who2006_boys' => $whoAssessment->calculateBmiForAge(
-            'Male', 100, 3, 16.5, 'who2006'
+            'Male',
+            100,
+            3,
+            16.5,
+            'who2006'
         ),
 
         'who2006_girls' => $whoAssessment->calculateBmiForAge(
-            'Female', 100, 3, 16, 'who2006'
+            'Female',
+            100,
+            3,
+            16,
+            'who2006'
         ),
 
         'who2007_boys' => $whoAssessment->calculateBmiForAge(
-            'Male', 3044, 100, 17.8571, 'who2007'
+            'Male',
+            3044,
+            100,
+            17.8571,
+            'who2007'
         ),
 
         'who2007_girls' => $whoAssessment->calculateBmiForAge(
-            'Female', 3044, 100, 17.8571, 'who2007'
+            'Female',
+            3044,
+            100,
+            17.8571,
+            'who2007'
         ),
     ]);
 });
@@ -300,19 +317,31 @@ Route::get('/test-who-bfa', function (WhoGrowthAssessmentService $whoAssessment)
 Route::get('/test-who-wfl-wfh', function (WhoGrowthAssessmentService $whoAssessment) {
     return response()->json([
         'wfl_boys' => $whoAssessment->calculateWeightForLengthHeight(
-            'Male', 75, 9, 'wfl'
+            'Male',
+            75,
+            9,
+            'wfl'
         ),
 
         'wfl_girls' => $whoAssessment->calculateWeightForLengthHeight(
-            'Female', 75, 9, 'wfl'
+            'Female',
+            75,
+            9,
+            'wfl'
         ),
 
         'wfh_boys' => $whoAssessment->calculateWeightForLengthHeight(
-            'Male', 95, 14, 'wfh'
+            'Male',
+            95,
+            14,
+            'wfh'
         ),
 
         'wfh_girls' => $whoAssessment->calculateWeightForLengthHeight(
-            'Female', 95, 14, 'wfh'
+            'Female',
+            95,
+            14,
+            'wfh'
         ),
     ]);
 });
@@ -458,9 +487,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::put('update/{dietPlan}', [DietPlanController::class, 'update'])->name('dietPlans.update');
                 Route::delete('destroy/{dietPlan}', [DietPlanController::class, 'destroy'])->name('dietPlans.destroy');
                 Route::post('save-as-template/{dietPlan}', [DietPlanController::class, 'saveAsTemplate'])->name('dietPlans.saveAsTemplate');
-               Route::get('templates/{visit}', [DietPlanController::class, 'templates'])->name('dietPlans.templates');
-               Route::get('template-preview/{visit}/{template}', [DietPlanController::class, 'templatePreview'])->name('dietPlans.templatePreview');
-               Route::post('apply-template/{visit}/{template}', [DietPlanController::class, 'applyTemplate'])->name('dietPlans.applyTemplate');
+                Route::get('templates/{visit}', [DietPlanController::class, 'templates'])->name('dietPlans.templates');
+                Route::get('template-preview/{visit}/{template}', [DietPlanController::class, 'templatePreview'])->name('dietPlans.templatePreview');
+                Route::post('apply-template/{visit}/{template}', [DietPlanController::class, 'applyTemplate'])->name('dietPlans.applyTemplate');
+                Route::post('/visits/{visitId}/diet-plans/generate-ai', [DietPlanController::class, 'generateWithAi'])->name('dietPlans.generateAi');
             });
             Route::get('/forms/send', [PatientFormController::class, 'index'])->name('forms.index');
             Route::post('/forms/send', [PatientFormController::class, 'sendForm'])->name('forms.send');
