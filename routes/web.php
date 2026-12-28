@@ -490,6 +490,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::get('templates/{visit}', [DietPlanController::class, 'templates'])->name('dietPlans.templates');
                 Route::get('template-preview/{visit}/{template}', [DietPlanController::class, 'templatePreview'])->name('dietPlans.templatePreview');
                 Route::post('apply-template/{visit}/{template}', [DietPlanController::class, 'applyTemplate'])->name('dietPlans.applyTemplate');
+                Route::post('/visits/{visitId}/diet-plans/generate-ai-entries', [DietPlanController::class, 'generateAiEntries'])->name('dietPlans.generateAiEntries');
                 Route::post('/visits/{visitId}/diet-plans/generate-ai', [DietPlanController::class, 'generateWithAi'])->name('dietPlans.generateAi');
             });
             Route::get('/forms/send', [PatientFormController::class, 'index'])->name('forms.index');

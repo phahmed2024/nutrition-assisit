@@ -109,6 +109,46 @@ $layout = $role == 'admin' ? 'layout.main' : 'layout.inner';
                                 </div>
                             </div>
                         </div>
+                        <!-- AI Assistant Card (Exchange Lists) -->
+                        <div class="row mb-4">
+                            <div class="col-12">
+                                <div class="card border-primary">
+                                    <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                                        <h5 class="mb-0"><i class="fas fa-robot"></i> AI Diet Plan Assistant</h5>
+                                        <small>Populates entries into Step 2 for your review</small>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-md-8">
+                                                <label for="aiInstructionsInput" class="form-label mb-1">
+                                                    Specialist Instructions / Preferences (optional)
+                                                </label>
+                                                <input type="text"
+                                                    id="aiInstructionsInput"
+                                                    class="form-control"
+                                                    placeholder="e.g., High protein lunch, avoid dairy at dinner, distribute evenly across meals...">
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-check mb-2">
+                                                    <input class="form-check-input" type="checkbox" id="aiReplaceEntries" checked>
+                                                    <label class="form-check-label" for="aiReplaceEntries">
+                                                        Replace current
+                                                    </label>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2 d-grid">
+                                                <button type="button" class="btn btn-primary" id="generateAiBtn">
+                                                    <i class="fas fa-magic"></i> Generate with AI
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Two Column Layout -->
+                        <div class="row">
 
                         <!-- Two Column Layout -->
                         <div class="row">
@@ -1574,6 +1614,66 @@ if (itemTomSelect) {
                     });
                 }
 
+                // ===================== AI GENERATION (EXCHANGE LISTS) =====================
+                const generateAiBtn = getEl('generateAiBtn');
+                if (generateAiBtn) {
+                    generateAiBtn.addEventListener('click', function() {
+                        const instructions = getEl('aiInstructionsInput')?.value.trim() || '';
+                        const replaceExisting = !!getEl('aiReplaceEntries')?.checked;
+
+                        generateAiBtn.disabled = true;
+                        const originalHtml = generateAiBtn.innerHTML;
+                        generateAiBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating...';
+
+                        fetch('{{ route('dietPlans.generateAiEntries', $visitId) }}', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                    'Accept': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    type: 'exchange_lists',
+                                    entry_type: entryType,
+                                    theraputic_diet_id: parseInt(theraputicDietId) || null,
+                                    instructions: instructions
+                                })
+                            })
+                            .then(async response => {
+                                const data = await response.json();
+                                if (!response.ok || !data.success) {
+                                    throw new Error(data.message || 'AI generation failed');
+                                }
+                                return data;
+                            })
+                            .then(data => {
+                                const incoming = Array.isArray(data.entries) ? data.entries : [];
+                                const current = replaceExisting ? [] : getEntries();
+                                saveEntries([...current, ...incoming]);
+
+                                if (data.meal_notes && typeof data.meal_notes === 'object') {
+                                    Object.entries(data.meal_notes).forEach(([mealId, noteText]) => {
+                                        const noteEl = getEl('meal-note-' + mealId);
+                                        if (noteEl && typeof noteText === 'string' && noteText.trim() !== '') {
+                                            noteEl.value = noteText.trim();
+                                        }
+                                    });
+                                }
+
+                                Toast.success(
+                                    `Added ${incoming.length} AI-suggested item(s). Review before completing.`,
+                                    'AI Draft Ready'
+                                );
+                            })
+                            .catch(err => {
+                                Toast.error(err.message || 'Could not generate AI entries.');
+                            })
+                            .finally(() => {
+                                generateAiBtn.disabled = false;
+                                generateAiBtn.innerHTML = originalHtml;
+                            });
+                    });
+                }
 
                 // ===================== INITIALIZATION =====================
                 const existingEntries = getEntries();

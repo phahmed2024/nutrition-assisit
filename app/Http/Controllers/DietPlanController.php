@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Log;
 use Mpdf\Mpdf;
+use Illuminate\Http\JsonResponse;
 
 class DietPlanController extends Controller
 {
@@ -1638,7 +1639,482 @@ class DietPlanController extends Controller
             ->route('visits.show', $visit->id)
             ->with('success', 'Diet plan template applied successfully.');
     }
+    public function generateAiEntries(Request $request, int $visitId): JsonResponse
+    {
+        set_time_limit(120);
 
+        $validated = $request->validate([
+            'type' => 'required|string|in:exchange_lists,macro_nutrients',
+            'entry_type' => 'required|string|in:all_days,specific_days',
+            'theraputic_diet_id' => 'nullable|integer',
+            'instructions' => 'nullable|string|max:2000',
+        ]);
+
+        $visit = Visit::with('patient')->findOrFail($visitId);
+        $sessionData = Session::get("dietPlan_{$visitId}", []);
+        $servingCounts = $validated['type'] === 'exchange_lists'
+            ? ($sessionData['serving_counts'] ?? [])
+            : null;
+
+        try {
+            $targetCal = (float) ($sessionData['total_cal'] ?? $visit->target_calories ?? 1800);
+            $promptText = $this->buildAiPrompt($validated, $visit, $sessionData, $targetCal, $servingCounts);
+
+            $agent = new DietPlanAgent(
+                planType: $validated['type'],
+                entryType: $validated['entry_type'],
+                theraputicDietId: !empty($validated['theraputic_diet_id']) ? (int) $validated['theraputic_diet_id'] : null,
+                targetCal: $targetCal,
+                servingCounts: $servingCounts,
+            );
+
+            $response = $this->promptWithRetry($agent, $promptText, $visitId);
+            $data = $response->toArray();
+            $rawEntries = is_array($data['entries'] ?? null) ? $data['entries'] : [];
+
+            [$hydratedEntries, $usedServings] = $this->hydrateAiEntries(
+                $rawEntries,
+                $validated['type'],
+                $validated['entry_type'],
+                $servingCounts
+            );
+
+            if ($validated['type'] === 'exchange_lists' && !empty($servingCounts)) {
+                $hydratedEntries = $this->topUpExchangeServings(
+                    $hydratedEntries,
+                    $usedServings,
+                    $servingCounts,
+                    $validated['entry_type']
+                );
+            }
+
+            if ($validated['type'] === 'macro_nutrients' && $targetCal > 0 && !empty($hydratedEntries)) {
+                $hydratedEntries = $this->scaleMacroEntries(
+                    $hydratedEntries,
+                    $targetCal,
+                    $validated['entry_type']
+                );
+            }
+
+            return response()->json([
+                'success' => true,
+                'entries' => $hydratedEntries,
+                'meal_notes' => is_array($data['meal_notes'] ?? null) ? $data['meal_notes'] : [],
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('AI Step 2 generation error: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    private function buildAiPrompt(
+        array $validated,
+        Visit $visit,
+        array $sessionData,
+        float $targetCal,
+        ?array $servingCounts
+    ): string {
+        $contextLines = [];
+
+        if (!empty($validated['instructions'])) {
+            $contextLines[] = "PRIORITY SPECIALIST INSTRUCTIONS (follow closely): {$validated['instructions']}";
+        }
+
+        $contextLines[] = "Build a {$validated['type']} diet plan ({$validated['entry_type']}) for visit #{$visit->id} targeting {$targetCal} kcal.";
+        $contextLines[] = 'First call the catalog search tool to retrieve real items, item_id values, and dose_form_id values. Do NOT return an empty entries array.';
+        $contextLines[] = 'Distribute entries across ALL 5 meals: meal_id 1 = Breakfast, 2 = Snack 1, 3 = Lunch, 4 = Snack 2, 5 = Dinner, using only IDs returned by the catalog tool.';
+
+        if ($validated['type'] === 'macro_nutrients') {
+            $macroTargets = array_filter([
+                'calories_kcal' => $targetCal,
+                'carbs_g' => (float) ($sessionData['target_carb'] ?? 0),
+                'protein_g' => (float) ($sessionData['target_protein'] ?? 0),
+                'fat_g' => (float) ($sessionData['target_fat'] ?? 0),
+                'fiber_g' => (float) ($sessionData['calc_fiber'] ?? 0),
+            ], static fn(float $v): bool => $v > 0);
+
+            if (!empty($macroTargets)) {
+                $contextLines[] = 'REQUIRED DAILY MACRO TARGETS: ' . json_encode($macroTargets)
+                    . '. Fill as close to 100% of ALL targets as possible without exceeding calories_kcal.';
+            }
+        }
+
+        if (!empty($servingCounts)) {
+            $nonZeroTargets = array_filter(
+                $servingCounts,
+                static fn($v): bool => (float) $v > 0
+            );
+
+            if (!empty($nonZeroTargets)) {
+                $contextLines[] = 'REQUIRED TARGET SERVINGS per food_category_id: ' . json_encode($nonZeroTargets)
+                    . '. Fill 100% of EVERY category listed (do not leave any category short or empty, and do not exceed the target).';
+            }
+        }
+
+        return implode("\n", $contextLines);
+    }
+
+    private function promptWithRetry(DietPlanAgent $agent, string $promptText, int $visitId): mixed
+    {
+        $maxAttempts = 3;
+        $models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+
+        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+            $model = $models[$attempt - 1] ?? 'gemini-3.5-flash-lite';
+
+            try {
+                return $agent->prompt($promptText, model: $model);
+            } catch (\Throwable $e) {
+                $message = strtolower($e->getMessage());
+                $isTransient = str_contains($message, 'overload')
+                    || str_contains($message, 'unavailable')
+                    || str_contains($message, 'rate limit')
+                    || str_contains($message, 'resource_exhausted')
+                    || str_contains($message, '429')
+                    || str_contains($message, '503')
+                    || str_contains($message, 'timed out')
+                    || str_contains($message, 'timeout');
+
+                if (!$isTransient || $attempt === $maxAttempts) {
+                    throw $e;
+                }
+
+                Log::warning('Transient AI error, retrying prompt', [
+                    'visit_id' => $visitId,
+                    'attempt' => $attempt,
+                    'max_attempts' => $maxAttempts,
+                    'error' => $e->getMessage(),
+                ]);
+
+                sleep($attempt);
+            }
+        }
+
+        throw new \RuntimeException('AI prompt retry loop exited unexpectedly.');
+    }
+
+    /**
+     * @return array{0: array<int, array<string, mixed>>, 1: array<string, float>}
+     */
+       /**
+     * @return array{0: array<int, array<string, mixed>>, 1: array<string, float>}
+     */
+    private function hydrateAiEntries(
+        array $rawEntries,
+        string $planType,
+        string $entryType,
+        ?array $servingCounts
+    ): array {
+        $hydratedEntries = [];
+        $usedServings = [];
+        $skippedCount = 0;
+
+        foreach ($rawEntries as $index => $entry) {
+            if (!is_array($entry)) {
+                $skippedCount++;
+                continue;
+            }
+
+            $itemId = (int) ($entry['item_id'] ?? 0);
+            $doseFormId = (int) ($entry['dose_form_id'] ?? 0);
+
+            $rawQuant = $entry['quant'] ?? 0;
+            if (is_string($rawQuant) && !is_numeric($rawQuant)) {
+                if (preg_match('/-?\d+(?:\.\d+)?/', $rawQuant, $matches)) {
+                    $rawQuant = $matches[0];
+                }
+            }
+            $quant = (float) $rawQuant;
+
+            $mealId = (int) ($entry['meal_id'] ?? (($index % 5) + 1));
+            if ($mealId < 1 || $mealId > 5) {
+                $mealId = ($index % 5) + 1;
+            }
+
+            $dayNo = $entryType === 'specific_days'
+                ? max(1, min(7, (int) ($entry['day_no'] ?? 1)))
+                : 0;
+
+            if ($quant <= 0) {
+                $skippedCount++;
+                continue;
+            }
+
+            if ($planType === 'exchange_lists') {
+                $item = ExchangeListItem::with(['foodCategory', 'exchangeListItemDoses'])->find($itemId);
+
+                if (!$item && !empty($entry['name']) && is_string($entry['name'])) {
+                    $item = ExchangeListItem::with(['foodCategory', 'exchangeListItemDoses'])
+                        ->where('name', 'like', '%' . trim($entry['name']) . '%')
+                        ->first();
+                }
+
+                if (!$item) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $dose = $item->exchangeListItemDoses->firstWhere('dose_form_id', $doseFormId)
+                    ?? $item->exchangeListItemDoses->first();
+                if (!$dose) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $doseAmount = (float) ($dose->amount ?? 1);
+                $safeDoseAmount = $doseAmount > 0 ? $doseAmount : 1.0;
+                $servingUnits = $quant / $safeDoseAmount;
+                $catId = (int) $item->food_category_id;
+                $scopeKey = $entryType === 'specific_days' ? "{$dayNo}_{$catId}" : "all_{$catId}";
+
+                if (!empty($servingCounts) && isset($servingCounts[$catId]) && (float) $servingCounts[$catId] > 0) {
+                    $maxServings = (float) $servingCounts[$catId];
+                    $alreadyUsed = (float) ($usedServings[$scopeKey] ?? 0.0);
+                    $remainingServings = $maxServings - $alreadyUsed;
+
+                    if ($remainingServings <= 0.001) {
+                        $skippedCount++;
+                        continue;
+                    }
+
+                    if ($servingUnits > $remainingServings) {
+                        $quant = $remainingServings * $safeDoseAmount;
+                    }
+
+                    $quant = round($quant, 2);
+                    if ($quant <= 0) {
+                        $skippedCount++;
+                        continue;
+                    }
+
+                    $usedServings[$scopeKey] = $alreadyUsed + ($quant / $safeDoseAmount);
+                } else {
+                    $quant = round($quant, 2);
+                    if ($quant <= 0) {
+                        $skippedCount++;
+                        continue;
+                    }
+                }
+
+                $hydratedEntries[] = [
+                    'id' => uniqid('ai_', true),
+                    'item_id' => (int) $item->id,
+                    'dose_form_id' => (int) $dose->dose_form_id,
+                    'quant' => $quant,
+                    'meal_id' => $mealId,
+                    'day_no' => $dayNo,
+                    'food_category_id' => $catId,
+                    'main_category_id' => (int) ($item->foodCategory?->main_food_category_id ?? 0),
+                ];
+            } else {
+                $food = Food::with(['foodDoses', 'foodCategory'])->find($itemId);
+                if (!$food) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $dose = $food->foodDoses->firstWhere('dose_form_id', $doseFormId)
+                    ?? $food->foodDoses->first();
+                if (!$dose) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $quant = round($quant, 2);
+                if ($quant <= 0) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $factor = $quant * (float) ($dose->amount ?? 0);
+                $hydratedEntries[] = [
+                    'id' => uniqid('ai_', true),
+                    'item_id' => (int) $food->id,
+                    'dose_form_id' => (int) $dose->dose_form_id,
+                    'quant' => $quant,
+                    'calories' => (float) ($food->energy_kcal ?? 0) * $factor,
+                    'carbohydrates' => (float) ($food->carbohydrates_g ?? 0) * $factor,
+                    'protein' => (float) ($food->protein_g ?? 0) * $factor,
+                    'fat' => (float) ($food->fat_g ?? 0) * $factor,
+                    'fiber' => (float) ($food->fiber_g ?? 0) * $factor,
+                    'meal_id' => $mealId,
+                    'day_no' => $dayNo,
+                    'food_category_id' => (int) $food->food_category_id,
+                    'main_category_id' => (int) ($food->foodCategory?->main_food_category_id ?? 0),
+                ];
+            }
+        }
+
+        if ($hydratedEntries === [] && $rawEntries !== []) {
+            Log::warning('All AI raw entries were skipped during hydration', [
+                'plan_type' => $planType,
+                'entry_type' => $entryType,
+                'raw_count' => count($rawEntries),
+                'skipped_count' => $skippedCount,
+                'sample_raw_entry' => $rawEntries[0] ?? null,
+            ]);
+        }
+
+        return [$hydratedEntries, $usedServings];
+    }
+
+       /**
+     * @param  array<int, array<string, mixed>>  $hydratedEntries
+     * @param  array<string, float>  $usedServings
+     * @param  array<int|string, mixed>  $servingCounts
+     * @return array<int, array<string, mixed>>
+     */
+    private function topUpExchangeServings(
+        array $hydratedEntries,
+        array $usedServings,
+        array $servingCounts,
+        string $entryType
+    ): array {
+        $mealCycle = [1, 3, 5, 2, 4]; // Breakfast, Lunch, Dinner, Snack 1, Snack 2
+        $fillIndex = 0;
+
+        if ($entryType === 'specific_days') {
+            $daysToFill = array_values(array_unique(array_map('intval', array_column($hydratedEntries, 'day_no'))));
+            if (empty($daysToFill)) {
+                $daysToFill = [1];
+            }
+        } else {
+            $daysToFill = [0];
+        }
+
+        foreach ($daysToFill as $dayNo) {
+            foreach ($servingCounts as $catId => $targetVal) {
+                $catId = (int) $catId;
+                $maxServings = (float) $targetVal;
+                if ($maxServings <= 0) {
+                    continue;
+                }
+
+                $scopeKey = $entryType === 'specific_days' ? "{$dayNo}_{$catId}" : "all_{$catId}";
+                $used = (float) ($usedServings[$scopeKey] ?? 0.0);
+                $shortfall = round($maxServings - $used, 2);
+
+                if ($shortfall <= 0.01) {
+                    continue;
+                }
+
+                $toppedUp = false;
+                foreach ($hydratedEntries as &$hEntry) {
+                    if ((int) $hEntry['food_category_id'] === $catId && (int) $hEntry['day_no'] === $dayNo) {
+                        $item = ExchangeListItem::with('exchangeListItemDoses')->find($hEntry['item_id']);
+                        $dose = $item?->exchangeListItemDoses->firstWhere('dose_form_id', $hEntry['dose_form_id']);
+                        $doseAmount = (float) ($dose?->amount ?? 1);
+                        $safeDoseAmount = $doseAmount > 0 ? $doseAmount : 1.0;
+
+                        $hEntry['quant'] = round((float) $hEntry['quant'] + ($shortfall * $safeDoseAmount), 2);
+                        $usedServings[$scopeKey] = $used + $shortfall;
+                        $toppedUp = true;
+                        break;
+                    }
+                }
+                unset($hEntry);
+
+                if (!$toppedUp) {
+                    $fallbackItem = ExchangeListItem::with(['foodCategory', 'exchangeListItemDoses'])
+                        ->where('food_category_id', $catId)
+                        ->whereHas('exchangeListItemDoses')
+                        ->first();
+
+                    $dose = $fallbackItem?->exchangeListItemDoses->first();
+                    if ($fallbackItem && $dose) {
+                        $doseAmount = (float) ($dose->amount ?? 1);
+                        $safeDoseAmount = $doseAmount > 0 ? $doseAmount : 1.0;
+                        $quant = round($shortfall * $safeDoseAmount, 2);
+
+                        if ($quant > 0) {
+                            $mealId = $mealCycle[$fillIndex % count($mealCycle)];
+                            $fillIndex++;
+
+                            $hydratedEntries[] = [
+                                'id' => uniqid('ai_fill_', true),
+                                'item_id' => (int) $fallbackItem->id,
+                                'dose_form_id' => (int) $dose->dose_form_id,
+                                'quant' => $quant,
+                                'meal_id' => $mealId,
+                                'day_no' => $dayNo,
+                                'food_category_id' => $catId,
+                                'main_category_id' => (int) ($fallbackItem->foodCategory?->main_food_category_id ?? 0),
+                            ];
+                            $usedServings[$scopeKey] = $used + $shortfall;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $hydratedEntries;
+    }
+
+
+    /**
+     * @param  array<int, array<string, mixed>>  $hydratedEntries
+     * @return array<int, array<string, mixed>>
+     */
+    private function scaleMacroEntries(
+        array $hydratedEntries,
+        float $targetCal,
+        string $entryType
+    ): array {
+        $daysToScale = $entryType === 'specific_days'
+            ? array_values(array_unique(array_map('intval', array_column($hydratedEntries, 'day_no'))))
+            : [0];
+
+        foreach ($daysToScale as $dayNo) {
+            $dayCal = 0.0;
+            foreach ($hydratedEntries as $hEntry) {
+                if ((int) $hEntry['day_no'] === $dayNo) {
+                    $dayCal += (float) ($hEntry['calories'] ?? 0);
+                }
+            }
+
+            if ($dayCal <= 0) {
+                continue;
+            }
+
+            $ratio = $targetCal / $dayCal;
+            if ($ratio >= 0.98 && $ratio <= 1.02) {
+                continue;
+            }
+
+            $ratio = max(0.5, min(2.5, $ratio));
+
+            foreach ($hydratedEntries as &$hEntry) {
+                if ((int) $hEntry['day_no'] !== $dayNo) {
+                    continue;
+                }
+
+                $food = Food::with('foodDoses')->find($hEntry['item_id']);
+                $dose = $food?->foodDoses->firstWhere('dose_form_id', $hEntry['dose_form_id'])
+                    ?? $food?->foodDoses->first();
+
+                if (!$food || !$dose) {
+                    continue;
+                }
+
+                $newQuant = max(0.25, round((float) $hEntry['quant'] * $ratio, 2));
+                $factor = $newQuant * (float) ($dose->amount ?? 0);
+
+                $hEntry['quant'] = $newQuant;
+                $hEntry['calories'] = (float) ($food->energy_kcal ?? 0) * $factor;
+                $hEntry['carbohydrates'] = (float) ($food->carbohydrates_g ?? 0) * $factor;
+                $hEntry['protein'] = (float) ($food->protein_g ?? 0) * $factor;
+                $hEntry['fat'] = (float) ($food->fat_g ?? 0) * $factor;
+                $hEntry['fiber'] = (float) ($food->fiber_g ?? 0) * $factor;
+            }
+            unset($hEntry);
+        }
+
+        return $hydratedEntries;
+    }
 
 
     public function generateWithAi(Request $request, int $visitId,   SaveGeneratedDietPlanService $saveService)
