@@ -1,0 +1,11 @@
+--- a/src/Gateway/TextGenerationLoop.php
++++ b/src/Gateway/TextGenerationLoop.php
+@@ -506,7 +506,7 @@
+ 
+         $context?->startingStep($stepContext, $step->messages, $step->options, $step->model);
+ 
+-        $startedAt = hrtime(true);
++        $startedAt = (int) hrtime(true);
+ 
+         try {
+             $source = $call($stepContext);

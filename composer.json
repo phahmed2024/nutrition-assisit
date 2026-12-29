@@ -8,6 +8,7 @@
     "require": {
         "php": "^8.3",
         "barryvdh/laravel-dompdf": "^3.1",
+        "cweagans/composer-patches": "^2.0",
         "inertiajs/inertia-laravel": "^2.0",
         "laravel/ai": "*",
         "laravel/framework": "^13.0",
@@ -80,6 +81,11 @@
     "extra": {
         "laravel": {
             "dont-discover": []
+        },
+         "patches": {
+                  "laravel/ai": {
+                           "Cast hrtime(true) to int for elapsedMilliseconds on 32-bit/phpix runtimes": "patches/laravel-ai-elapsed-ms-int.patch"
+                   }
         }
     },
     "config": {
@@ -87,6 +93,7 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "allow-plugins": {
+            "cweagans/composer-patches": true,
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
         }
