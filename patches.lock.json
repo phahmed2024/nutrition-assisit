@@ -1,12 +1,12 @@
 {
-    "_hash": "1120d1352b854c924957afb8b5d619edd70f5204447e9e8ce2dddaa29e8e9fc9",
+    "_hash": "b726eac420071d79f271bca5907cf77a650475582d3c8dc13f10fd0b794db98a",
     "patches": {
         "laravel/ai": [
             {
                 "package": "laravel/ai",
                 "description": "Support integer and floating-point hrtime values",
                 "url": "https://raw.githubusercontent.com/phahmed2024/nutrition-assisit/main/patches/laravel-ai-elapsed-ms-int.patch",
-                "sha256": "f1b759c806dd1bb9f1f0a4004042a1638993f3dfbffabcc8e775b8a71d4f683f",
+                "sha256": "f8e212253b1d5da7bcb686fb64f7f1c4b1bfe7e09e5db06c56d8a67e091d061d",
                 "depth": 1,
                 "extra": {
                     "provenance": "root"

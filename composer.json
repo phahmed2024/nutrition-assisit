@@ -87,7 +87,7 @@
         {
             "description": "Support integer and floating-point hrtime values",
             "url": "https://raw.githubusercontent.com/phahmed2024/nutrition-assisit/main/patches/laravel-ai-elapsed-ms-int.patch",
-            "sha256": "f8e212253b1d5da7bcb686fb64f7f1c4b1bfe7e09e5db06c56d8a67e091d061d",
+           "sha256": "f8e212253b1d5da7bcb686fb64f7f1c4b1bfe7e09e5db06c56d8a67e091d061d",
               "depth": 1
         }
     ]
