@@ -82,11 +82,7 @@
         "laravel": {
             "dont-discover": []
         },
-         "patches": {
-                  "laravel/ai": {
-                           "Cast hrtime(true) to int for elapsedMilliseconds on 32-bit/phpix runtimes": "patches/laravel-ai-elapsed-ms-int.patch"
-                   }
-        }
+       
     },
     "config": {
         "optimize-autoloader": true,
