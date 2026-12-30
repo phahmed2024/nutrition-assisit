@@ -1,12 +1,12 @@
 {
-    "_hash": "ff2e744ecf9f801002f359a91f5b7fbabcaa62957d14760192ee8bba1e9db4cc",
+    "_hash": "431e527d070777a10ccecfc24f1b7b0f54404e92977580360f8644fb74d12559",
     "patches": {
         "laravel/ai": [
             {
                 "package": "laravel/ai",
-                "description": "Cast hrtime(true) to int for elapsedMilliseconds on 32-bit/phpix runtimes",
+                "description": "Support integer and floating-point hrtime values in Laravel AI",
                 "url": "patches/laravel-ai-elapsed-ms-int.patch",
-                "sha256": "7f8ae27e424ce066f7d1ab3b7b26ce4bc192f821aa6b0577095b83840265e7e4",
+                "sha256": "f1b759c806dd1bb9f1f0a4004042a1638993f3dfbffabcc8e775b8a71d4f683f",
                 "depth": 1,
                 "extra": {
                     "provenance": "root"

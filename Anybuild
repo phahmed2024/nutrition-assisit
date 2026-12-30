@@ -12,5 +12,5 @@ config = laravel_config(
 
 build = laravel_build(config)
 
-laravel_serve(config, build, name = "nutrition_assist")
+laravel_serve(config, build, name = "nutrition_assist2")
 

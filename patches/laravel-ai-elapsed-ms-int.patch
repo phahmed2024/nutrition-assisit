@@ -1,20 +1,19 @@
---- a/src/Gateway/TextGenerationLoop.php
-+++ b/src/Gateway/TextGenerationLoop.php
-@@ -488,7 +488,7 @@ class TextGenerationLoop
- 
-         $context?->startingStep($stepContext, $step->messages, $step->options, $step->model);
- 
--        $startedAt = hrtime(true);
-+        $startedAt = (int) hrtime(true);
- 
-         try {
-             $source = $call($stepContext);
-@@ -740,7 +740,7 @@ class TextGenerationLoop
- 
-         $context?->invokingTool($tool, $arguments, $toolInvocationId);
- 
--        $startedAt = hrtime(true);
-+        $startedAt = (int) hrtime(true);
- 
-         // Only the sub-agent itself may fail the tool call, so a listener that throws is never reported as a tool failure...
-         try {
+diff --git a/src/Gateway/Concerns/MeasuresDuration.php b/src/Gateway/Concerns/MeasuresDuration.php
+--- a/src/Gateway/Concerns/MeasuresDuration.php
++++ b/src/Gateway/Concerns/MeasuresDuration.php
+@@ -10,4 +10,4 @@
+-    protected function elapsedMilliseconds(int $startedAt): float
++    protected function elapsedMilliseconds(int|float $startedAt): float
+     {
+         return (hrtime(true) - $startedAt) / 1e6;
+     }
+diff --git a/src/Gateway/StepResult.php b/src/Gateway/StepResult.php
+--- a/src/Gateway/StepResult.php
++++ b/src/Gateway/StepResult.php
+@@ -31,5 +31,5 @@
+         protected Generator|StepResponse|null $source,
+         public readonly ?PendingStep $step = null,
+         public readonly ?StepContext $context = null,
+-        public readonly ?int $startedAt = null,
++        public readonly int|float|null $startedAt = null,
+     ) {}

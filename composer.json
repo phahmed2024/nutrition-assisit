@@ -10,7 +10,7 @@
         "barryvdh/laravel-dompdf": "^3.1",
         "cweagans/composer-patches": "^2.0",
         "inertiajs/inertia-laravel": "^2.0",
-        "laravel/ai": "*",
+        "laravel/ai": "^1.7",
         "laravel/framework": "^13.0",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0",
@@ -81,7 +81,12 @@
     "extra": {
         "laravel": {
             "dont-discover": []
+        },
+    "patches": {
+        "laravel/ai": {
+            "Support integer and floating-point hrtime values in Laravel AI": "patches/laravel-ai-elapsed-ms-int.patch"
         }
+    }
        
     },
     "config": {
