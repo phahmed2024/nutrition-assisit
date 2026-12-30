@@ -1,0 +1,19 @@
+[package]
+name = "phahmed2004/vip"
+version = "0.1.2"
+description = "AI-powered Laravel diet plan generator"
+
+[dependencies]
+"php/php" = "=8.3.4"
+"phahmed2004/nutrition-vendor" = "^0.1.0"
+
+[fs]
+"/app/" = "."
+
+[[command]]
+name = "run"
+module = "php/php:php"
+runner = "wasi"
+
+[command.annotations.wasi]
+main-args = ["-t", "/app/public", "-S", "0.0.0.0:8080"]

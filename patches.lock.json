@@ -1,0 +1,17 @@
+{
+    "_hash": "ff2e744ecf9f801002f359a91f5b7fbabcaa62957d14760192ee8bba1e9db4cc",
+    "patches": {
+        "laravel/ai": [
+            {
+                "package": "laravel/ai",
+                "description": "Cast hrtime(true) to int for elapsedMilliseconds on 32-bit/phpix runtimes",
+                "url": "patches/laravel-ai-elapsed-ms-int.patch",
+                "sha256": "7f8ae27e424ce066f7d1ab3b7b26ce4bc192f821aa6b0577095b83840265e7e4",
+                "depth": 1,
+                "extra": {
+                    "provenance": "root"
+                }
+            }
+        ]
+    }
+}

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Ai\Tools;
+namespace App\Ai\Tools;;
 
 use App\Models\ExchangeListItem;
 use App\Models\Food;

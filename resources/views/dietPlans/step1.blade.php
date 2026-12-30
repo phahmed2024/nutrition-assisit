@@ -249,7 +249,7 @@
                                         <input type="hidden" class="mult-cal" value="{{ $mult['cal'] }}">
                                     </td>
                                     <td class="border px-2 py-1">
-                                        <input type="number" min="0" max="20" step="1"
+                                        <input type="number" min="0" max="20" step="any"
                                             value="0" name="categories[{{ $category->id }}][serving_units]"
                                             class="serving-input w-20 border-gray-300 rounded-md shadow-sm"
                                             data-index="{{ $index }}" data-category-id="{{ $category->id }}"
